@@ -41,6 +41,62 @@ class LocalRetriever:
                 for score, i in ranked[:self.top_k] if score >= self.min_score]
 
 
+class LocalBM25Retriever:
+    """Okapi BM25 over the local corpus; the lexical half of hybrid search, offline."""
+    name = "local-bm25"
+
+    def __init__(self, units: list[dict], top_k: int = 8, k1: float = 1.5, b: float = 0.75):
+        import numpy as np
+        from sklearn.feature_extraction.text import CountVectorizer
+        self.units, self.top_k, self.k1, self.b = units, top_k, k1, b
+        self.vectorizer = CountVectorizer(stop_words="english", ngram_range=(1, 2))
+        docs = [f"{u.get('article_title', '')}\n{u['text']}" for u in units]
+        self.counts = self.vectorizer.fit_transform(docs).tocsr() if units else None
+        if self.counts is not None:
+            self.doc_len = np.asarray(self.counts.sum(axis=1)).ravel()
+            df = np.asarray((self.counts > 0).sum(axis=0)).ravel()
+            self.idf = np.log(1 + (len(units) - df + 0.5) / (df + 0.5))
+            self.avg_len = max(float(self.doc_len.mean()), 1.0)
+
+    def scores(self, question: str):
+        import numpy as np
+        query = self.vectorizer.transform([question])
+        out = np.zeros(len(self.units))
+        for term in query.indices:
+            column = self.counts[:, term].toarray().ravel()
+            norm = self.k1 * (1 - self.b + self.b * self.doc_len / self.avg_len)
+            out += self.idf[term] * column * (self.k1 + 1) / (column + norm)
+        return out
+
+    def retrieve(self, question: str, act: str | None = None) -> list[dict]:
+        _check_act(act)
+        if not question.strip() or self.counts is None:
+            return []
+        scores = self.scores(question)
+        ranked = sorted(((score, i) for i, score in enumerate(scores)
+                         if score > 0 and (act is None or self.units[i]["act"] == act)), reverse=True)
+        return [dict(self.units[i], score=float(score), reranker_score=None)
+                for score, i in ranked[:self.top_k]]
+
+
+class RRFRetriever:
+    """Reciprocal rank fusion of several retrievers, as Azure AI Search fuses BM25 and vectors."""
+
+    def __init__(self, retrievers: list, top_k: int = 8, k: int = 60):
+        self.retrievers, self.top_k, self.k = retrievers, top_k, k
+        self.name = "rrf(" + "+".join(r.name for r in retrievers) + ")"
+
+    def retrieve(self, question: str, act: str | None = None) -> list[dict]:
+        fused: dict[str, float] = {}
+        by_id: dict[str, dict] = {}
+        for retriever in self.retrievers:
+            for rank, unit in enumerate(retriever.retrieve(question, act), 1):
+                fused[unit["id"]] = fused.get(unit["id"], 0.0) + 1.0 / (self.k + rank)
+                by_id.setdefault(unit["id"], unit)
+        ranked = sorted(fused, key=lambda uid: (-fused[uid], uid))[:self.top_k]
+        return [dict(by_id[uid], score=fused[uid], reranker_score=None) for uid in ranked]
+
+
 class AzureSearchRetriever:
     name = "azure-ai-search-hybrid"
 

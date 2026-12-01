@@ -49,6 +49,18 @@ The [final pilot review](evidence/eval-20261113T130444Z-review.md) records two i
 
 The official-source import covered 113/113 AI Act and 64/64 DORA articles across 1,478 citable units, as recorded in the [pre-deployment report](evidence/azure-stack-validation-2026-11-12.md). V2 builds on the [v1 pilot](https://github.com/JeanneBM/regulatory-rag-assistant/blob/main/evidence/regulatory-rag-validation-2026-11-09.md) with point-level quotations and claim-support verification. The tool supports research. It does not give legal advice or assess compliance.
 
+## Retrieval quality gate and prompt-injection guard
+
+Two controls that do not need a model call, so they run on every pull request.
+
+**Quality gate.** `regrag gate` measures recall@1/3/5/8, MRR and the share of unrelated control questions that return no evidence, over `eval/pilot.json` and `eval/ai-guidance.json`. It compares them with the floors in `eval/gate-baseline.json` and exits 1 if any metric is lower. `--compare` adds a table of TF-IDF, BM25 and reciprocal-rank-fusion retrieval on the same cases (lexical, offline; it does not rank Azure semantic reranking or vectors). `--update-baseline` records the measured values as new floors, a deliberate change that shows up in the diff. The `rag-gate` CI job imports the corpus, runs the gate and writes the table to the job summary.
+
+The committed floor is provisional: only `recall_at_8` is set, to 17/18, the figure recorded in the [24 November local validation](evidence/ai-guidance-validation-2026-11-24.md). Rank-based floors were not recorded, so run `regrag ingest && regrag gate --update-baseline`, review the diff and commit it.
+
+**Injection guard.** Retrieved excerpts are untrusted. Before generation, `regrag.guard` removes excerpts matching narrow injection rules (instruction override, role hijack, prompt leak, chat-template tokens, exfiltration links, hidden Unicode). The answer lists them under `quarantined_evidence` (id and rule only, the payload is not echoed); if every excerpt is quarantined the assistant abstains without calling the model. `regrag guard-scan` lists what the rules flag in the local corpus, so false positives (for example NIST text that describes prompt injection) can be reviewed and allow-listed. Tests cover a keyword-stuffed poisoned unit that wins retrieval and show that its payload never reaches the model request.
+
+Limits: pattern rules stop common payloads, not paraphrased or foreign-language attacks; the guard and gate have been tested offline with synthetic units, and have not yet been run against the full imported corpus or Azure.
+
 ## NIST AI RMF 1.0
 
 The default import also fetches the official [NIST AI 100-1 PDF](https://doi.org/10.6028/NIST.AI.100-1), version 1.0 (January 2023). This is **voluntary guidance, not EU legislation**. Source type and version travel through retrieval, generation, verification and citations. A rule rejects explicit mandatory wording for NIST claims; descriptive prerequisites such as governance requiring attention are sent to the model for semantic review.

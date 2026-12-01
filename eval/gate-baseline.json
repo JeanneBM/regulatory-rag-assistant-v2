@@ -1,0 +1,6 @@
+{
+  "note": "Provisional floors taken from recorded local validation (evidence/ai-guidance-validation-2026-11-24.md: expected locator retrieved 8/8 on pilot.json and 9/10 on ai-guidance.json = 17/18). Rank-based floors and control_clean_rate were not recorded; run `regrag gate --update-baseline` on a fresh local corpus, review the diff and commit it.",
+  "floors": {
+    "recall_at_8": 0.9444
+  }
+}
