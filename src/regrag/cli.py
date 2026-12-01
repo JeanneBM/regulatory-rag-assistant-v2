@@ -10,6 +10,9 @@ from regrag.config import Settings
 from regrag.sources import all_sources
 
 DEFAULT_CASES = Path(__file__).resolve().parents[2] / "eval" / "pilot.json"
+EVAL_DIR = DEFAULT_CASES.parent
+GATE_CASES = [EVAL_DIR / "pilot.json", EVAL_DIR / "ai-guidance.json"]
+GATE_BASELINE = EVAL_DIR / "gate-baseline.json"
 
 
 def _ingest(settings: Settings, target: str) -> dict:
@@ -36,6 +39,47 @@ def _ingest(settings: Settings, target: str) -> dict:
     return run_ingest(BlobCorpusStore(azure_clients.blob_container(settings)), publisher)
 
 
+def _local_units(settings: Settings) -> list[dict]:
+    from regrag.ingest import ensure_local_corpus
+    from regrag.storage import LocalCorpusStore
+    return ensure_local_corpus(LocalCorpusStore(settings.local_dir), log=lambda m: print(m, file=sys.stderr))[1]
+
+
+def _gate_or_scan(settings: Settings, args) -> int:
+    # Validate the gate before downloading the corpus or doing any retrieval.
+    baseline = None
+    if args.command == "gate":
+        from regrag import gate
+        if not args.baseline.exists() and not args.update_baseline:
+            raise ValueError(f"Gate baseline does not exist: {args.baseline}. "
+                             "Use --update-baseline only to deliberately create one.")
+        if args.baseline.exists():
+            baseline = gate.load_baseline(args.baseline)
+    units = _local_units(settings)
+    if args.command == "guard-scan":
+        from regrag.guard import scan_corpus
+        flagged = scan_corpus(units)
+        print(json.dumps({"scanned": len(units), "flagged": flagged}, ensure_ascii=False, indent=2))
+        return 0
+    from regrag import gate
+    from regrag.retrieval import LocalRetriever
+    cases = gate.load_all(args.cases)
+    result = gate.measure(LocalRetriever(units, min_score=settings.min_lexical_score, top_k=settings.top_k), cases)
+    comparison = gate.compare_strategies(units, cases, settings.top_k) if args.compare else None
+    if args.update_baseline:
+        baseline = gate.updated_baseline(result, baseline)
+        args.baseline.write_text(json.dumps(baseline, indent=2) + "\n",
+                                 encoding="utf-8")
+        baseline = gate.load_baseline(args.baseline)
+        print(f"Baseline updated: {args.baseline}", file=sys.stderr)
+    rows = gate.check(result, baseline)
+    report = gate.markdown(result, rows, comparison)
+    print(report)
+    if args.report:
+        args.report.write_text(report, encoding="utf-8")
+    return 1 if rows and not all(row["passed"] for row in rows) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="regrag", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -51,6 +95,13 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--cases", type=Path, default=DEFAULT_CASES)
     evaluate.add_argument("--retrieval-only", action="store_true", help="Skip all model calls")
     evaluate.add_argument("--output", type=Path, default=None)
+    gate = commands.add_parser("gate", help="Offline retrieval quality gate against a baseline")
+    gate.add_argument("--cases", type=Path, nargs="+", default=GATE_CASES)
+    gate.add_argument("--baseline", type=Path, default=GATE_BASELINE)
+    gate.add_argument("--compare", action="store_true", help="Also compare TF-IDF, BM25 and RRF fusion")
+    gate.add_argument("--update-baseline", action="store_true", help="Record measured values as the new floors")
+    gate.add_argument("--report", type=Path, default=None, help="Write the Markdown report here")
+    commands.add_parser("guard-scan", help="List corpus units flagged by the prompt-injection rules")
     commands.add_parser("stats", help="Print structural statistics of the local corpus")
     args = parser.parse_args(argv)
 
@@ -85,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report["summary"], ensure_ascii=False, indent=2))
             print("Reports: " + ", ".join(report["files"]))
             return code
+        elif args.command in {"gate", "guard-scan"}:
+            return _gate_or_scan(settings, args)
         elif args.command == "stats":
             from regrag.parser import corpus_stats
             from regrag.storage import LocalCorpusStore

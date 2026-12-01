@@ -1,7 +1,7 @@
 """Question answering pipeline: retrieve -> generate -> verify."""
 from time import perf_counter
 
-from regrag import telemetry
+from regrag import guard, telemetry
 from regrag.config import Settings
 from regrag.generation import Generator, citation
 from regrag.retrieval import AzureSearchRetriever, LocalRetriever
@@ -56,18 +56,24 @@ class Assistant:
             with telemetry.span("regrag.retrieve") as current:
                 evidence = self.retriever.retrieve(question, act)
                 current.set_attribute("regrag.evidence_count", len(evidence))
+            # Retrieved text is untrusted: drop excerpts that carry injection payloads
+            # before they reach the model, and report them instead of hiding them.
+            evidence, quarantined = guard.partition(evidence)
+            root.set_attribute("regrag.evidence_quarantined", len(quarantined))
             timings["retrieve_ms"] = round((perf_counter() - start) * 1000)
             result = {
                 "question": question, "act_filter": act, "backend": self.retriever.name,
                 "evidence": [{**{k: unit.get(k) for k in EVIDENCE_FIELDS}, "citation": citation(unit)}
                              for unit in evidence],
                 "claims": [], "rejected_claims": [], "abstention_reason": "",
+                "quarantined_evidence": quarantined,
                 "usage": usage, "timings_ms": timings, "disclaimer": DISCLAIMER,
                 "corpus_sha256": (self.manifest or {}).get("corpus_sha256"),
             }
             if not evidence:
-                result.update(status="insufficient_evidence",
-                              abstention_reason="No evidence passed the retrieval threshold.")
+                result.update(status="insufficient_evidence", abstention_reason=(
+                    "All retrieved excerpts were quarantined as suspected prompt injection."
+                    if quarantined else "No evidence passed the retrieval threshold."))
             elif self.generator is None:
                 result.update(status="retrieval_only")
             else:
