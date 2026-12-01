@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 from regrag.evaluation import _expected, _matches, load_cases
+from regrag.guard import partition
 
 CUTOFFS = (1, 3, 5, 8)
 METRICS = [f"recall_at_{k}" for k in CUTOFFS] + ["mrr", "control_clean_rate"]
@@ -42,11 +43,14 @@ def _rank(evidence: list[dict], expected: dict) -> int | None:
 
 
 def measure(retriever, cases: list[dict], enforce_controls: bool = True) -> dict:
-    """Retrieval metrics for one retriever. Per-case ranks are kept for the report."""
-    ranks, controls_clean, controls = {}, 0, 0
+    """Measure usable evidence after the same guard as Assistant.ask()."""
+    ranks, controls_clean, controls, quarantined = {}, 0, 0, {}
     for case in cases:
         expected = _expected(case)
         evidence = retriever.retrieve(case["question"], case.get("act"))
+        evidence, removed = partition(evidence)
+        if removed:
+            quarantined[case["id"]] = removed
         if expected is None:
             controls += 1
             controls_clean += not evidence
@@ -59,7 +63,8 @@ def measure(retriever, cases: list[dict], enforce_controls: bool = True) -> dict
     # Scores of different retrievers are not comparable, so a control threshold is only
     # meaningful for retrievers that implement one.
     metrics["control_clean_rate"] = controls_clean / controls if controls and enforce_controls else None
-    return {"retriever": retriever.name, "answerable": answerable, "controls": controls,
+    return {"retriever": retriever.name, "evidence_stage": "post_guard",
+            "quarantined_evidence": quarantined, "answerable": answerable, "controls": controls,
             "metrics": {k: None if v is None else round(v, 4) for k, v in metrics.items()},
             "misses": sorted(cid for cid, rank in ranks.items() if rank is None),
             "ranks": ranks}
@@ -91,7 +96,7 @@ def updated_baseline(result: dict, previous: dict | None = None, source: str = "
     base = dict(previous or {})
     base.update(floors=floors, note=source or base.get("note", ""),
                 measured_on={"retriever": result["retriever"], "answerable": result["answerable"],
-                             "controls": result["controls"]})
+                             "controls": result["controls"], "evidence_stage": result["evidence_stage"]})
     return base
 
 
@@ -102,7 +107,9 @@ def _fmt(value) -> str:
 def markdown(result: dict, rows: list[dict] | None = None, comparison: list[dict] | None = None) -> str:
     lines = ["## RAG retrieval gate", "",
              f"Retriever `{result['retriever']}` over {result['answerable']} answerable and "
-             f"{result['controls']} control cases.", ""]
+             f"{result['controls']} control cases.", "",
+             "Metrics use usable evidence after the production prompt-injection guard.", "",
+             f"Quarantined excerpts: {sum(len(items) for items in result['quarantined_evidence'].values())}", ""]
     if rows is not None:
         lines += ["| Metric | Floor | Current | Status |", "| --- | --- | --- | --- |"]
         for row in rows:

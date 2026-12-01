@@ -46,6 +46,15 @@ def _local_units(settings: Settings) -> list[dict]:
 
 
 def _gate_or_scan(settings: Settings, args) -> int:
+    # Validate the gate before downloading the corpus or doing any retrieval.
+    baseline = None
+    if args.command == "gate":
+        from regrag import gate
+        if not args.baseline.exists() and not args.update_baseline:
+            raise ValueError(f"Gate baseline does not exist: {args.baseline}. "
+                             "Use --update-baseline only to deliberately create one.")
+        if args.baseline.exists():
+            baseline = gate.load_baseline(args.baseline)
     units = _local_units(settings)
     if args.command == "guard-scan":
         from regrag.guard import scan_corpus
@@ -58,11 +67,12 @@ def _gate_or_scan(settings: Settings, args) -> int:
     result = gate.measure(LocalRetriever(units, min_score=settings.min_lexical_score, top_k=settings.top_k), cases)
     comparison = gate.compare_strategies(units, cases, settings.top_k) if args.compare else None
     if args.update_baseline:
-        previous = gate.load_baseline(args.baseline) if args.baseline.exists() else None
-        args.baseline.write_text(json.dumps(gate.updated_baseline(result, previous), indent=2) + "\n",
+        baseline = gate.updated_baseline(result, baseline)
+        args.baseline.write_text(json.dumps(baseline, indent=2) + "\n",
                                  encoding="utf-8")
+        baseline = gate.load_baseline(args.baseline)
         print(f"Baseline updated: {args.baseline}", file=sys.stderr)
-    rows = gate.check(result, gate.load_baseline(args.baseline)) if args.baseline.exists() else None
+    rows = gate.check(result, baseline)
     report = gate.markdown(result, rows, comparison)
     print(report)
     if args.report:
