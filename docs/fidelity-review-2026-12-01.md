@@ -1,13 +1,22 @@
 # Prospective answer-fidelity review
 
-Status: questions and review tooling prepared. **No new model answers or human
-fidelity scores have been produced.** The current execution environment has no
-configured Azure OpenAI endpoint/deployment or Azure login. Nothing is provisioned
-by the commands below.
+Status: the frozen cohort was executed on 8 December 2026 with local retrieval and
+Azure GPT-4.1. After two bounded corrections, the final regression on the same seen
+cases passed expected citations 12/12 and control refusals 4/4, with no technical
+errors. **Human source-fidelity review was not performed.** See the
+[run summary and limitations](../evidence/fidelity-2026-12-08-summary.md).
 
-The reviewer will be the project author, separately from the model verifier.
-This is human source review, not independent external expert validation. Do not
-describe the results as externally validated or as a legal compliance assessment.
+The [HTML review form](reviews/Regulatory_RAG_Human_Review_2026-12-08.html) contains
+25 shown and one rejected claim with full quotations and reference context. Download
+it and open it locally; GitHub displays the source. It starts with blank scores,
+hides verifier verdicts and exports review JSON. It is an optional future review
+packet, not evidence that a human assessment has been completed. The procedure below
+is retained for anyone choosing to conduct that assessment.
+
+No human reviewer is currently assigned. A future review must identify its actual
+reviewer separately from the model verifier. A review by the project author is not
+independent external expert validation. Do not describe the current automatic
+results as externally validated or as a legal compliance assessment.
 
 ## Frozen questions
 
@@ -30,9 +39,13 @@ Do not tune prompts, thresholds, guards, locators or questions against the first
 answers and then report the rerun as an untouched validation set. Keep the original
 run; fixes need a separately identified follow-up cohort.
 
+For a regression run after inspecting earlier answers, add
+`--follow-up-of <earlier-run-directory>`. The new freeze links to the earlier run
+and labels the cohort as follow-up regression rather than unseen validation.
+
 ## Run on an existing Azure OpenAI deployment
 
-Use the PR branch after pulling the fixes. Install the project and authenticate
+Use the current application code. Install the project and authenticate
 with the Azure account that has access to the existing model deployment:
 
 ```bash

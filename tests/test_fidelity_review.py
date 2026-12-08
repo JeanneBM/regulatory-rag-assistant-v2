@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -50,3 +51,18 @@ def test_review_hides_model_verdicts_but_preserves_full_quotes_and_rejected_clai
 def test_missing_reference_is_an_error_not_an_empty_review():
     with pytest.raises(ValueError, match="Reference units missing"):
         review.reference_units({"id": "HF", "expected": {"unit_ids": ["missing"]}}, [])
+
+
+def test_followup_requires_a_real_completed_run_and_records_its_identity(tmp_path):
+    path = tmp_path / "freeze.json"
+    path.write_text(json.dumps({"model_run_executed": False}))
+    with pytest.raises(ValueError, match="completed model run"):
+        review.follow_up_reference(tmp_path)
+    previous = {"model_run_executed": True, "execution_status": "completed_with_errors",
+                "application_commit": "abc", "cases_sha256": "cases", "corpus_sha256": "corpus",
+                "source_editions": {"local_path": "not for the follow-up reference"}}
+    path.write_text(json.dumps(previous))
+    ref = review.follow_up_reference(tmp_path)
+    assert ref["application_commit"] == "abc" and len(ref["freeze_sha256"]) == 64
+    assert "local_path" not in str(ref)
+    assert review.follow_up_reference(None) is None

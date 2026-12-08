@@ -139,6 +139,50 @@ def test_local_retriever_ranks_filters_and_abstains():
         retriever.retrieve("anything", "DORA' or act ne '")
 
 
+def provision(article, paragraph, point=None, act="DORA"):
+    item = unit(f"{act}-art-{article}-par-{paragraph}" + (f"-pt-{point}" if point else ""),
+                act=act, article=str(article), text="Only the designated authority may approve the transfer.")
+    return {**item, "paragraph": str(paragraph), "point": point}
+
+
+@pytest.mark.parametrize("question, act", [
+    ("Czy art. 41 ust. 2 lit. c pozwala na przeniesienie?", "DORA"),
+    ("Under DORA Article 41(2)(c), who may approve?", None),
+    ("What does Article 41(2), point (c) allow?", "DORA"),
+    ("What does AI Act Article 41(2)(c) allow?", "AI_ACT"),
+])
+def test_local_explicit_locator_uses_metadata_even_without_lexical_overlap(question, act):
+    source = act or "DORA"
+    target = provision(41, 2, "c", source)
+    distractor = provision(42, 2, "c", source)
+    distractor["text"] = question  # high lexical similarity cannot override the locator
+    retriever = LocalRetriever([distractor, target], min_score=0.99)
+    assert [u["id"] for u in retriever.retrieve(question, act)] == [target["id"]]
+
+
+def test_local_paragraph_lookup_keeps_all_point_units_in_corpus_order():
+    points = [provision(41, 2, p) for p in ("a", "b", "c")]
+    retriever = LocalRetriever([provision(41, 1), *points, provision(42, 2)])
+    assert [u["id"] for u in retriever.retrieve("DORA art. 41 ust. 2")] == [u["id"] for u in points]
+    assert len(LocalRetriever(points, top_k=2).retrieve("DORA Article 41(2)")) == 2
+
+
+def test_local_nonexistent_locator_does_not_substitute_a_similar_article():
+    retriever = LocalRetriever([provision(41, 2)])
+    for question in ("DORA Article 99", "DORA Article 41(3)", "DORA Article 41(2)(z)"):
+        assert retriever.retrieve(question) == []
+
+
+def test_local_ambiguous_locators_retain_lexical_search():
+    from regrag.retrieval import _legal_locator
+
+    assert _legal_locator("Compare Article 41 and Article 42", "DORA") is None
+    assert _legal_locator("Compare DORA and AI Act Article 41", None) is None
+    assert _legal_locator("DORA Article 41", "AI_ACT") is None
+    assert _legal_locator("Article 41", None) is None
+    assert _legal_locator("MEASURE 2.5", "NIST_AI_RMF") is None
+
+
 class RecordingSearch:
     def __init__(self, results):
         self.results, self.calls = results, []

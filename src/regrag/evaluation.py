@@ -84,6 +84,8 @@ def run_case(assistant, case: dict, retrieval_only: bool) -> dict:
         # verifier was right to drop them.
         rejected_claims=[_claim(c) for c in result["rejected_claims"]],
         claims_dropped=result.get("claims_dropped", 0),
+        abstention_reason=result.get("abstention_reason", ""),
+        scope_rejection=result.get("scope_rejection"),
         usage=result.get("usage", {}),
     )
     if expected and not retrieval_only:

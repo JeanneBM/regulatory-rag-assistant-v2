@@ -51,6 +51,37 @@ def test_an_obligation_weakened_to_an_option_is_partial():
     assert verdict["support"] == "partial" and "weakens" in verdict["note"]
 
 
+@pytest.mark.parametrize("statement", [
+    "Operators may not release the report unless the authority approves it.",
+    "Operators cannot release the report unless the authority approves it.",
+    "Operatorzy nie mogą opublikować raportu, chyba że organ go zatwierdzi.",
+    "Operator nie może opublikować raportu, chyba że organ go zatwierdzi.",
+    "Nie wolno opublikować raportu, chyba że organ go zatwierdzi.",
+])
+def test_negated_permission_is_not_rejected_as_weakening_a_prohibition(statement):
+    quote = "Operators shall not release the report unless the authority approves it."
+    assert rule_check(claim(statement, quote)) is None
+
+
+@pytest.mark.parametrize("statement", [
+    "Operators may release the report.",
+    "Operatorzy mogą opublikować raport.",
+])
+def test_positive_permission_still_cannot_replace_a_prohibition(statement):
+    verdict = rule_check(claim(statement, "Operators shall not release the report."))
+    assert verdict["support"] == "partial" and "weakens" in verdict["note"]
+
+
+@pytest.mark.parametrize("statement", [
+    "Obowiązek publikacji nie ma zastosowania do raportów objętych tajemnicą.",
+    "Obowiązki publikacji nie mają zastosowania do raportów objętych tajemnicą.",
+])
+def test_polish_non_application_wording_is_recognised_as_an_exception(statement):
+    quote = "Operators shall publish reports. This obligation shall not apply to classified reports."
+    assert rule_check(claim(statement, quote)) is None
+    assert rule_check(claim(statement, "Operators shall publish reports."))["support"] == "partial"
+
+
 def test_idioms_with_may_do_not_count_as_a_power():
     quote = "Providers shall notify the authority or the Commission, as the case may be."
     assert rule_check(claim("Providers must notify the authority or the Commission.", quote)) is None
