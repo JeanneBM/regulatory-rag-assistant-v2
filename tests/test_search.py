@@ -183,6 +183,63 @@ def test_local_ambiguous_locators_retain_lexical_search():
     assert _legal_locator("MEASURE 2.5", "NIST_AI_RMF") is None
 
 
+def parsed_article(number, body):
+    from conftest import act_document, article_html
+    from regrag.parser import parse_act
+    from regrag.sources import ACTS
+
+    body = body.replace("<p>", "<p class='oj-normal'>")
+    html = act_document(number, {number: article_html(number, body)}, chapters=False)
+    return parse_act(html, ACTS["AI_ACT"])
+
+
+@pytest.mark.parametrize("question", [
+    "Article 3(1) of the AI Act", "What is the AI system in AI Act Article 3(1)?",
+])
+def test_local_definition_reference_resolves_parser_numeric_point(question):
+    from conftest import point_table
+
+    units = parsed_article(3, "<p>For the purposes of this Regulation:</p>" + point_table([
+        ("1", "AI system means a machine-based system."), ("2", "Risk means potential harm."),
+    ]))
+    hits = LocalRetriever(units).retrieve(question)
+    assert len(hits) == 1 and hits[0]["point"] == "1" and hits[0]["paragraph"] is None
+    assert LocalRetriever(units).retrieve("AI Act Article 3(99)") == []
+
+
+@pytest.mark.parametrize("suffix, expected", [
+    ("points (a) and (b)", {"a", "b"}),
+    ("points (a), (b) and (c)", {"a", "b", "c"}),
+    ("points (a), (b), and (c)", {"a", "b", "c"}),
+    ("point (b)", {"b"}),
+])
+def test_local_point_references_use_parser_metadata(suffix, expected):
+    from conftest import point_table
+
+    units = parsed_article(5, "<p>1. The following practices shall be prohibited:</p>" + point_table([
+        ("a", "Manipulative techniques."), ("b", "Exploiting vulnerabilities."),
+        ("c", "Social scoring."),
+    ]))
+    hits = LocalRetriever(units).retrieve(f"Article 5(1), {suffix} of the AI Act")
+    assert {u["point"] for u in hits} == expected
+
+
+def test_local_whole_article_ranks_late_paragraph_before_top_k():
+    body = "".join(f"<p>{n}. General oversight duties for providers.</p>" for n in range(1, 10))
+    body += "<p>10. Deployers must inform affected persons about biometric identification.</p>"
+    units = parsed_article(26, body)
+    hits = LocalRetriever(units).retrieve(
+        "Under Article 26 of the AI Act, who must inform affected persons about biometric identification?")
+    assert len(hits) == 8 and hits[0]["paragraph"] == "10"
+
+
+def test_local_definition_fallback_does_not_override_real_paragraphs():
+    from conftest import point_table
+
+    units = parsed_article(5, "<p>1. Duties apply.</p>" + point_table([("2", "Nested point.")]))
+    assert LocalRetriever(units).retrieve("AI Act Article 5(2)") == []
+
+
 class RecordingSearch:
     def __init__(self, results):
         self.results, self.calls = results, []
