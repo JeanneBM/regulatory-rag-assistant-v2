@@ -25,3 +25,12 @@ The [22-case full evaluation](azure-full-evaluation-2026-11-25.md) and
 results, remove the dedicated environment and confirm the recorded resource group
 is absent. No further model evaluation is required for this session's validation
 record. Final cleanup output has not yet been supplied.
+
+## Follow-up — 8 December 2026
+
+The operator supplied a successful Azure CLI inventory returning no
+`Microsoft.Search/searchServices` resources in the active enabled subscription.
+The [scoped inventory record](azure-search-inventory-2026-12-08.md) confirms
+Search absence, not deletion of the complete lab. The owner requested no
+unnecessary resource deletion; other resources are retained and their costs
+were not checked by this command.
