@@ -15,7 +15,7 @@ from regrag.sources import all_sources
 LEGAL_REFERENCE_RE = re.compile(
     r"\b(?:article|art\.?|artykuł|artykul)\s*(\d+)"
     r"(?:\s*(?:\(\s*(\d+)\s*\)|(?:ust\.?|paragraph|para\.?|par\.?)\s*(\d+)))?"
-    r"(?:\s*(?:\(\s*([a-z])\s*\)|,?\s*(?:point|pkt\.?|lit\.?)\s*\(?([a-z])\)?))?",
+    r"(?:\s*(?:\(\s*([a-z])\s*\)|,?\s*(?:points?\b|pkt\.?|lit\.?)\s*\(?([a-z])\)?))?",
     re.IGNORECASE,
 )
 
@@ -40,7 +40,15 @@ def _legal_locator(question: str, act: str | None) -> tuple | None:
     if source not in {"AI_ACT", "DORA"}:
         return None
     article, par_en, par_pl, point_en, point_pl = references[0].groups()
-    return source, article, par_en or par_pl, (point_en or point_pl or "").lower() or None
+    points = [p.lower() for p in (point_en or point_pl,) if p]
+    if points:
+        # Consume only explicit parenthesised list items, never letters in prose.
+        tail = question[references[0].end():]
+        while match := re.match(r"\s*(?:,?\s*(?:and|or|i|oraz)\b|,)\s*\(\s*([a-z])\s*\)",
+                                tail, re.IGNORECASE):
+            points.append(match.group(1).lower())
+            tail = tail[match.end():]
+    return source, article, par_en or par_pl, tuple(points)
 
 
 def _check_act(act: str | None) -> None:
@@ -69,14 +77,25 @@ class LocalRetriever:
         scores = cosine_similarity(self.vectorizer.transform([question]), self.matrix)[0]
         locator = _legal_locator(question, act)
         if locator:
-            source, article, paragraph, point = locator
+            source, article, paragraph, points = locator
             # Metadata identifies the requested provision even for Polish questions
             # over English sources. A nonexistent locator yields no evidence rather
             # than a similarly numbered provision from somewhere else in the act.
-            exact = [i for i, unit in enumerate(self.units)
-                     if unit["act"] == source and str(unit.get("article")) == article
-                     and (paragraph is None or str(unit.get("paragraph")) == paragraph)
-                     and (point is None or unit.get("point") == point)]
+            candidates = [i for i, unit in enumerate(self.units)
+                          if unit["act"] == source and str(unit.get("article")) == article]
+            # Definitions can be numbered points of an unnumbered article, rather
+            # than paragraphs. Do not reinterpret a missing paragraph in an article
+            # that actually has numbered paragraphs.
+            numeric_point = (paragraph is not None and not points and candidates
+                             and all(self.units[i].get("paragraph") is None for i in candidates))
+            exact = [i for i in candidates
+                     if (paragraph is None
+                         or (numeric_point and str(self.units[i].get("point")) == paragraph)
+                         or (not numeric_point and str(self.units[i].get("paragraph")) == paragraph))
+                     and (not points or self.units[i].get("point") in points)]
+            # Rank inside the requested provision before truncating. Stable ties
+            # retain document order; low lexical overlap cannot erase an exact hit.
+            exact.sort(key=lambda i: -float(scores[i]))
             return [dict(self.units[i], score=float(scores[i]), reranker_score=None)
                     for i in exact[:self.top_k]]
         ranked = sorted(((score, i) for i, score in enumerate(scores)

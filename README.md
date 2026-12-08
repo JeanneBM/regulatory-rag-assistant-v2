@@ -187,6 +187,11 @@ regrag serve        # http://127.0.0.1:8000
 
 The first command downloads both EU acts, both NIST PDFs and all three GPAI Code chapters automatically into `.local/`. No manual download is needed. Without Azure configuration the local backend uses TF-IDF and returns evidence only (`retrieval_only`). To generate answers locally, set `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_CHAT_DEPLOYMENT` (see [.env.example](.env.example)) and run `az login`.
 
+Explicit local EU references also resolve numbered definition points such as AI Act
+Article 3(1), and lists such as Article 5(1), points (a) and (b). Results are ranked
+within the requested provision before applying `top_k`. See the
+[locator and scope regression checks](evidence/local-locator-scope-2026-12-08.md).
+
 ## Evaluate the answer design first (no new Azure resources)
 
 The core of v2 is three things: point-level quotations, quotes attached by the application, and per-claim verification. They can be tested without Azure AI Search or Container Apps, using local retrieval and an existing Azure OpenAI chat deployment (for example the one from v1):
@@ -272,6 +277,20 @@ All settings are environment variables, documented in [.env.example](.env.exampl
 
 ## Limitations
 
+- The infrastructure default `gpt-4.1-mini` version `2025-04-14` is Deprecated;
+  Microsoft lists retirement on **14 April 2027**. New access depends on whether
+  the Azure subscription has previously deployed that model version. Choose an
+  available supported model and set `AZURE_OPENAI_CHAT_MODEL`,
+  `AZURE_OPENAI_CHAT_MODEL_VERSION` and the existing deployment name as applicable;
+  a different model needs its own evaluation. See Microsoft's
+  [retirement schedule](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule)
+  and [lifecycle policy](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirements).
+- Azure lab cleanup remains **unconfirmed**. A green CI run does not establish
+  resource deletion. Use the actual lab subscription and dedicated resource group
+  to check `az group exists --name <lab-resource-group>` and, if it exists,
+  `az resource list --resource-group <lab-resource-group> --query "[].{Name:name,Type:type}" -o table`.
+  Do not remove shared model resources. Record the observed result before marking
+  cleanup complete; the commands above are read-only.
 - The corpus is the original published acts, not consolidated versions. Amendments, corrigenda, delegated and implementing acts, annexes and recitals are not indexed. Retrieval timestamps are not dates of application.
 - Retrieval thresholds are provisional, and the two development sets are small (18 answerable questions, 4 controls). Calibrate on 30–50 expert-reviewed questions, including adversarial ones, before relying on abstention behaviour.
 - Claim verification is model-based and can be wrong in both directions. Keep the manual-review column in eval reports. The deterministic rules work on English quotations with English or Polish statements and catch only the patterns they name.

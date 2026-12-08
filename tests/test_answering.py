@@ -216,6 +216,27 @@ def test_original_wording_requests_continue_to_retrieval(question):
     assert "scope_rejection" not in result
 
 
+@pytest.mark.parametrize("question", [
+    "What is the current version of the technical documentation required by AI Act Article 11?",
+    "What does DORA Article 6 say about the current version of the technical documentation?",
+    "Jakie wymagania określa aktualna wersja dokumentacji technicznej w AI Act?",
+])
+def test_document_version_is_not_a_request_for_current_law(question):
+    from regrag.pipeline import unavailable_version_requested
+
+    assert not unavailable_version_requested(question)
+
+
+@pytest.mark.parametrize("question", [
+    "What is the current version of DORA Article 6?",
+    "Podaj aktualne brzmienie art. 6 DORA.",
+])
+def test_current_legal_version_remains_out_of_scope(question):
+    from regrag.pipeline import unavailable_version_requested
+
+    assert unavailable_version_requested(question)
+
+
 def test_pipeline_reports_model_abstention_and_retrieval_only_mode():
     bot, _ = assistant(completion({"claims": [], "abstention_reason": "No VAT rate in the excerpts."}))
     result = bot.ask("What VAT rate applies to the ICT risk management framework?")

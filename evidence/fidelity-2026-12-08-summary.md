@@ -74,6 +74,13 @@ records five source-support dimensions, answer completeness and refusal
 justification, and exports review JSON tied to the report hash. It makes no
 network requests for ratings; source links are opened only by the reader.
 
+The English presentation includes translations of eight original Polish questions,
+13 of the 26 shown/rejected model statements, and one refusal reason. These
+display translations have not been independently validated. Original run text
+remains embedded in the HTML, and recorded source quotations are unchanged; a
+review of translated wording must not be reported as a review of the original
+Polish model output.
+
 The form is provided for a possible future review. **No human assessment is claimed
 or currently assigned for this PoC milestone.**
 

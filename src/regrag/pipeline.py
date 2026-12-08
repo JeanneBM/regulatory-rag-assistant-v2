@@ -20,8 +20,13 @@ UNAVAILABLE_VERSION_RE = re.compile(
     r"|(?:skonsolidowan\w*|ujednolicon\w*)\s+(?:treść|brzmienie|wersj\w*|tekst\w*|akt\w*|DORA|AI\s+Act)"
     r"|(?:tekst\w*|treść|brzmienie|wersj\w*)\s+(?:skonsolidowan\w*|ujednolicon\w*)"
     r"|as\s+of\s+today|currently\s+(?:applicable|in[ -]force)|in[ -]force\s+today"
-    r"|current\s+(?:legal\s+text|version)|obowiązując\w*\s+(?:dzisiaj|dziś|obecnie)"
-    r"|aktualn\w*\s+(?:treść|brzmienie|wersj\w*))\b", re.IGNORECASE)
+    r"|current\s+legal\s+text"
+    r"|current\s+version\s+(?:of\s+)?(?:(?:the|original|published)\s+)?"
+    r"(?:DORA|(?:EU\s+)?AI\s+Act|regulation|directive|act|law|Article\s+\d+)"
+    r"|obowiązując\w*\s+(?:dzisiaj|dziś|obecnie)"
+    r"|aktualn\w*\s+(?:treść|brzmienie|wersj\w*)\s+"
+    r"(?:rozporządzeni\w*|dyrektyw\w*|ustaw\w*|praw\w*|art\.?\s*\d+|DORA|AI\s+Act))\b",
+    re.IGNORECASE)
 NEGATED_CONSOLIDATION_RE = re.compile(
     r"\b(?:not|rather\s+than|instead\s+of|nie)\s+(?:(?:the|a)\s+)?"
     r"(?:consolidat\w*|skonsolidowan\w*|ujednolicon\w*)\b", re.IGNORECASE)
