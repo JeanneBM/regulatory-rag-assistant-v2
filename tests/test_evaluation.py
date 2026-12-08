@@ -33,6 +33,18 @@ def test_retrieval_only_run_reports_hits_and_writes_files(tmp_path):
     assert "Manual review" in Path(report["files"][1]).read_text()
 
 
+def test_full_report_preserves_scope_refusal_reason_without_model_usage(tmp_path):
+    client = FakeOpenAI()
+    bot = Assistant(LocalRetriever([unit()]), Generator(client, "chat"), ModelVerifier(client, "judge"))
+    cases = [{"id": "SCOPE", "question": "Provide the consolidated version of DORA Article 6.", "expected": None}]
+    report, code = run(bot, cases, False, tmp_path, log=lambda _: None)
+    [row] = report["cases"]
+    assert code == 0 and row["check"] == "abstained"
+    assert row["scope_rejection"] == "unavailable_version"
+    assert "original published acts" in row["abstention_reason"]
+    assert row["usage"] == {} and client.requests == []
+
+
 def test_full_run_separates_citation_abstention_support_and_verification_effect(tmp_path):
     client = FakeOpenAI([
         completion({"claims": [

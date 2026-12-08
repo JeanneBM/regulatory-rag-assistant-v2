@@ -96,12 +96,29 @@ def save_packet(output, cases, units, report=None):
             writer.writerows(rows)
 
 
+def follow_up_reference(directory):
+    """Link a regression run to a real earlier run without copying local paths."""
+    if directory is None:
+        return None
+    raw = (directory / "freeze.json").read_bytes()
+    previous = json.loads(raw)
+    if not previous.get("model_run_executed") or previous.get("execution_status") not in {
+        "completed_pending_review", "completed_with_errors"
+    }:
+        raise ValueError("Follow-up reference must identify a completed model run")
+    return {"freeze_sha256": hashlib.sha256(raw).hexdigest(),
+            **{key: previous[key] for key in ("application_commit", "cases_sha256", "corpus_sha256")}}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--follow-up-of", type=Path,
+                        help="Earlier run directory; labels this run as follow-up regression, not unseen validation")
     args = parser.parse_args(argv)
+    previous_run = follow_up_reference(args.follow_up_of)
     settings = Settings.from_env()
     if not args.prepare_only and not settings.generation_enabled:
         raise ValueError("Real answers need AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_CHAT_DEPLOYMENT, "
@@ -138,8 +155,11 @@ def main(argv=None):
                      "min_reranker_score": settings.min_reranker_score},
         "packages": {name: importlib.metadata.version(name) for name in ("openai", "scikit-learn", "requests")},
         "review_status": "pending_human_review",
-        "cohort": "prospective, assistant-authored; not external held-out validation",
+        "cohort": ("follow-up regression after inspecting earlier results; not held-out validation"
+                   if previous_run else "prospective, assistant-authored; not external held-out validation"),
     }
+    if previous_run:
+        freeze["follow_up_of"] = previous_run
     (output / "freeze.json").write_text(json.dumps(freeze, indent=2, ensure_ascii=False), encoding="utf-8")
     save_packet(output, cases, units)
     if args.prepare_only:

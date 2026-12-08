@@ -1,5 +1,9 @@
 # Regulatory RAG Assistant v2
 
+**Research PoC milestone: implementation and automated regression complete.**
+Human source-fidelity review was not performed. The tool remains research support
+with documented semantic limitations, not a production-readiness or compliance assessment.
+
 Imports the EU AI Act, DORA, NIST AI RMF 1.0, the NIST Generative AI Profile and the three chapters of the EU GPAI Code of Practice from official sources. Generates cited answers with Azure OpenAI. The repository includes a CLI and a FastAPI web UI. The Azure deployment configuration uses Container Apps for the API, UI and weekly import job, and Azure AI Search for hybrid retrieval.
 
 ## Web interface
@@ -36,6 +40,7 @@ Without model configuration, the local application returns excerpts only.
 
 | Component | Validation |
 | --- | --- |
+| Local GPT-4.1 regression and review packet | 8 December 2026: after targeted fixes, 12/12 expected source citations, 4/4 control refusals, zero technical errors. Same previously seen questions; 25 shown and one rejected claim have no human fidelity ratings. 231 offline tests passed. [Results and limitations](evidence/fidelity-2026-12-08-summary.md) · [Optional HTML review form](docs/reviews/Regulatory_RAG_Human_Review_2026-12-08.html). |
 | Full seven-source Azure evaluation | 25 November 2026: both full sets executed and reviewed, 22 cases; retrieval, first rank and post-verification citations 18/18, correct abstentions 4/4, zero technical errors. Real Azure Search and OpenAI via the CLI. [Results](evidence/azure-full-evaluation-2026-11-25.md) · [Aggregate JSON](evidence/azure-full-evaluation-2026-11-25.json). |
 | Claim fidelity | Assistant source assessment of all 62 statements: of 58 shown, 46 supported, 11 partial and 1 wrong; three justified rejections and one false rejection. All shown statements had model-supported labels. Strict semantic fidelity is not passed; missing conditions and the GPAI02 recipient/signatory error remain explicit limitations. [Full assessment summary](evidence/azure-full-evaluation-2026-11-25.md). |
 | Reference-qualifier confirmation | 158 offline tests and lint passed; SCOPE01 then passed in real Azure on 25 November at 19:13 UTC: expected unit first and cited 1/1, both assertions source-supported, zero rejections or technical errors. This confirms the narrow rule correction separately from the 22-case cohort. [Live results](evidence/reference-scope-azure-2026-11-25.md) · [Offline checks](evidence/qualifier-scope-regression-2026-11-25.json). |
@@ -61,7 +66,7 @@ All six committed floors were measured after filtering on the retained seven-sou
 
 Limits: pattern rules stop common payloads, not paraphrased or foreign-language attacks. The 1 December CI import and the subsequent retained-corpus check both scanned 1,645 real units without flags; synthetic poisoned-unit regressions also pass. This does not establish resistance to all attacks, and the new guard has not been validated against Azure.
 
-**Next answer-fidelity cohort:** [16 frozen questions and human-review procedure](docs/fidelity-review-2026-12-01.md). Questions and tooling are prepared; new model execution and human ratings remain pending. The reviewer is the project author, separate from the model verifier, not an external domain expert.
+**Answer-fidelity cohort:** the [16 frozen questions](docs/fidelity-review-2026-12-01.md) were executed, corrected and rerun as regression on seen cases. The final automatic run passed citation/refusal checks; [results and limitations](evidence/fidelity-2026-12-08-summary.md) keep this separate from semantic fidelity. Human source review was not performed. The [optional HTML review form](docs/reviews/Regulatory_RAG_Human_Review_2026-12-08.html) contains blank ratings and can be downloaded and opened locally for a later review.
 
 ## NIST AI RMF 1.0
 

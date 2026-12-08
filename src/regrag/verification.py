@@ -49,6 +49,9 @@ STATEMENT_OBLIGATION_RE = re.compile(
 STATEMENT_PERMISSION_RE = re.compile(
     r"\b(?:may|can|could|allowed|permitted|entitled|empowered|może|mogą|uprawnion\w*|wolno)\b",
     re.IGNORECASE)
+STATEMENT_PROHIBITION_RE = re.compile(
+    r"\b(?:(?:may|can|could)\s+not|cannot|can['’]t|nie\s+(?:może|mogą|wolno))\b",
+    re.IGNORECASE)
 # "requires attention" can describe a functional prerequisite in voluntary guidance.
 # Reserve the deterministic NIST guard for explicit mandatory wording; the model
 # still checks whether any other wording incorrectly asserts a legal duty.
@@ -64,7 +67,7 @@ ANY_TEXT_EXCEPTION_RE = re.compile(TEXT_EXCEPTION_RE.pattern + r"|\bnotwithstand
 STATEMENT_EXCEPTION_RE = re.compile(
     r"\b(?:except\w*|exempt\w*|unless|not\s+apply|not\s+covered|exclud\w*|exclusion|derogat\w*"
     r"|notwithstanding|apart\s+from|other\s+than|wyjąt\w*|chyba\s+że|nie\s+stosuje\s+się|nie\s+dotyczy"
-    r"|wyłącz\w*|odstępstw\w*)\b", re.IGNORECASE)
+    r"|nie\s+(?:ma|mają)\s+zastosowania|wyłącz\w*|odstępstw\w*)\b", re.IGNORECASE)
 # Qualifiers that limit how far an obligation reaches. (pattern in the act, accepted wording)
 QUALIFIERS = [
     (re.compile(r"\bto (?:their|its|the) best extent\b|\bto the best of (?:their|its) abilit", re.IGNORECASE),
@@ -199,8 +202,12 @@ def rule_check(claim: dict) -> dict | None:
 
     governing = governing_text(claim["quote"])
     must, may = _force(governing)
-    says_must = bool(STATEMENT_OBLIGATION_RE.search(statement))
-    says_may = bool(STATEMENT_PERMISSION_RE.search(statement))
+    # A prohibition is not a permission: Polish 'nie mogą' must not be read as
+    # 'mogą', just as English 'may not' must not be read as 'may'. Semantic scope
+    # remains subject to model verification, including exceptions to prohibitions.
+    modality = STATEMENT_PROHIBITION_RE.sub("must not", statement)
+    says_must = bool(STATEMENT_OBLIGATION_RE.search(modality))
+    says_may = bool(STATEMENT_PERMISSION_RE.search(modality))
     if may and not must and says_must and not says_may:
         return _partial("The cited text grants a power ('may'); the statement presents it as an obligation")
     if must and not may and says_may and not says_must:

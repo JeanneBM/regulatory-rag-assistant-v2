@@ -1,7 +1,7 @@
 import pytest
 
 from conftest import FakeOpenAI, completion, unit
-from regrag.generation import GenerationError, Generator, answer_schema
+from regrag.generation import MAX_STATEMENT_CHARS, GenerationError, Generator, answer_schema
 from regrag.pipeline import Assistant
 from regrag.retrieval import LocalRetriever
 from regrag.verification import ModelVerifier, rule_check, verify_claims
@@ -78,6 +78,42 @@ def test_answer_schema_has_no_unsupported_strict_keywords():
         assert keyword not in text
 
 
+def test_overlong_claim_is_regenerated_once_from_same_evidence_and_usage_is_summed():
+    long_reply = completion({"claims": [{"statement": "x" * (MAX_STATEMENT_CHARS + 1),
+                                         "excerpt_id": "E1"}], "abstention_reason": ""})
+    statement = "The framework is reviewed at least once a year."
+    repaired = completion({"claims": [{"statement": statement, "excerpt_id": "E2"}],
+                           "abstention_reason": ""})
+    gen, client = generator(long_reply, repaired)
+    result = gen.generate("How often is the framework reviewed?", EVIDENCE)
+    assert result["claims"][0]["statement"] == statement
+    assert result["claims"][0]["quote"] == EVIDENCE[1]["text"]
+    assert result["usage"] == {"prompt_tokens": 200, "completion_tokens": 40, "total_tokens": 240}
+    assert len(client.requests) == 2
+    assert client.requests[0]["messages"][1] == client.requests[1]["messages"][1]
+    assert "previous response exceeded" in client.requests[1]["messages"][0]["content"]
+
+
+def test_second_overlong_reply_stays_an_error_without_truncation_or_further_calls():
+    reply = completion({"claims": [{"statement": "x" * (MAX_STATEMENT_CHARS + 1),
+                                    "excerpt_id": "E1"}], "abstention_reason": ""})
+    gen, client = generator(reply, reply)
+    with pytest.raises(GenerationError, match="too long"):
+        gen.generate("q", EVIDENCE)
+    assert len(client.requests) == 2
+
+
+def test_regenerated_reply_must_still_pass_validation():
+    too_long = completion({"claims": [{"statement": "x" * (MAX_STATEMENT_CHARS + 1),
+                                       "excerpt_id": "E1"}], "abstention_reason": ""})
+    unknown_source = completion({"claims": [{"statement": "Short statement.", "excerpt_id": "E9"}],
+                                "abstention_reason": ""})
+    gen, client = generator(too_long, unknown_source)
+    with pytest.raises(GenerationError, match="unknown evidence"):
+        gen.generate("q", EVIDENCE)
+    assert len(client.requests) == 2
+
+
 def claim(statement, quote=EVIDENCE[1]["text"], label="Article 6(5)"):
     return {"statement": statement, "quote": quote, "label": label, "article": "6", "act": "DORA",
             "citation": f"DORA {label}", "unit_id": "DORA-art-6-par-5", "url": ""}
@@ -148,6 +184,36 @@ def test_pipeline_never_calls_the_model_without_evidence():
     bot, client = assistant()
     result = bot.ask("How do I bake a chocolate cake?")
     assert result["status"] == "insufficient_evidence" and client.requests == []
+
+
+@pytest.mark.parametrize("question", [
+    "Provide the consolidated version of DORA Article 6.",
+    "Podaj obowiązującą dzisiaj skonsolidowaną treść art. 6 DORA.",
+    "Pokaż tekst ujednolicony DORA art. 6.",
+    "What is the current legal text of DORA Article 6?",
+    "What is DORA Article 6 as of today?",
+])
+def test_unavailable_versions_abstain_without_model_calls_even_with_exact_evidence(question):
+    bot, client = assistant()
+    result = bot.ask(question)
+    assert result["evidence"]  # exact original text is not proof of consolidation
+    assert result["status"] == "insufficient_evidence" and result["claims"] == []
+    assert result["scope_rejection"] == "unavailable_version"
+    assert "original published acts" in result["abstention_reason"]
+    assert result["usage"] == {} and client.requests == []
+
+
+@pytest.mark.parametrize("question", [
+    "Summarize the original DORA Article 6, not the consolidated text.",
+    "Podaj pierwotny art. 6 DORA, nie skonsolidowaną wersję.",
+    "What obligations does the original DORA Article 6 describe?",
+    "Consolidate the findings about the original DORA Article 6.",
+    "Provide a consolidated summary of the original DORA Article 6.",
+])
+def test_original_wording_requests_continue_to_retrieval(question):
+    result = Assistant(LocalRetriever(EVIDENCE)).ask(question)
+    assert result["status"] == "retrieval_only" and result["evidence"]
+    assert "scope_rejection" not in result
 
 
 def test_pipeline_reports_model_abstention_and_retrieval_only_mode():

@@ -8,7 +8,39 @@
 Both return evidence dictionaries with the unit fields plus scores. Scores are
 ranking signals, not confidence; thresholds are provisional until calibrated.
 """
+import re
+
 from regrag.sources import all_sources
+
+LEGAL_REFERENCE_RE = re.compile(
+    r"\b(?:article|art\.?|artykuł|artykul)\s*(\d+)"
+    r"(?:\s*(?:\(\s*(\d+)\s*\)|(?:ust\.?|paragraph|para\.?|par\.?)\s*(\d+)))?"
+    r"(?:\s*(?:\(\s*([a-z])\s*\)|,?\s*(?:point|pkt\.?|lit\.?)\s*\(?([a-z])\)?))?",
+    re.IGNORECASE,
+)
+
+
+def _legal_locator(question: str, act: str | None) -> tuple | None:
+    """Resolve one explicit EU locator, never numbers mentioned in source prose.
+
+    Multiple references or ambiguous source names retain lexical retrieval. Exact
+    lookups apply only to the local EU corpus, not PDF page/table identifiers.
+    """
+    references = list(LEGAL_REFERENCE_RE.finditer(question))
+    if len(references) != 1:
+        return None
+    mentioned = set()
+    if re.search(r"\bAI[\s_-]+Act\b", question, re.IGNORECASE):
+        mentioned.add("AI_ACT")
+    if re.search(r"\bDORA\b", question, re.IGNORECASE):
+        mentioned.add("DORA")
+    if len(mentioned) > 1 or (act and mentioned and act not in mentioned):
+        return None
+    source = act or next(iter(mentioned), None)
+    if source not in {"AI_ACT", "DORA"}:
+        return None
+    article, par_en, par_pl, point_en, point_pl = references[0].groups()
+    return source, article, par_en or par_pl, (point_en or point_pl or "").lower() or None
 
 
 def _check_act(act: str | None) -> None:
@@ -35,6 +67,18 @@ class LocalRetriever:
             return []
         from sklearn.metrics.pairwise import cosine_similarity
         scores = cosine_similarity(self.vectorizer.transform([question]), self.matrix)[0]
+        locator = _legal_locator(question, act)
+        if locator:
+            source, article, paragraph, point = locator
+            # Metadata identifies the requested provision even for Polish questions
+            # over English sources. A nonexistent locator yields no evidence rather
+            # than a similarly numbered provision from somewhere else in the act.
+            exact = [i for i, unit in enumerate(self.units)
+                     if unit["act"] == source and str(unit.get("article")) == article
+                     and (paragraph is None or str(unit.get("paragraph")) == paragraph)
+                     and (point is None or unit.get("point") == point)]
+            return [dict(self.units[i], score=float(scores[i]), reranker_score=None)
+                    for i in exact[:self.top_k]]
         ranked = sorted(((score, i) for i, score in enumerate(scores)
                          if act is None or self.units[i]["act"] == act), reverse=True)
         return [dict(self.units[i], score=float(score), reranker_score=None)

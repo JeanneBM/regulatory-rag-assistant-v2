@@ -1,4 +1,5 @@
-"""Question answering pipeline: retrieve -> generate -> verify."""
+"""Question answering pipeline: retrieve -> check scope -> generate -> verify."""
+import re
 from time import perf_counter
 
 from regrag import guard, telemetry
@@ -13,6 +14,26 @@ DISCLAIMER = ("Research support only. Answers quote the original published acts,
               "Answers are not legal advice or a compliance assessment.")
 EVIDENCE_FIELDS = ["id", "act", "article", "article_title", "paragraph", "point", "label",
                    "text", "url", "score", "reranker_score", "source_type", "version"]
+
+UNAVAILABLE_VERSION_RE = re.compile(
+    r"\b(?:consolidated\s+(?:(?:legal|statutory)\s+)?(?:text|version|wording|act|law|DORA|(?:EU\s+)?AI\s+Act)"
+    r"|(?:skonsolidowan\w*|ujednolicon\w*)\s+(?:treść|brzmienie|wersj\w*|tekst\w*|akt\w*|DORA|AI\s+Act)"
+    r"|(?:tekst\w*|treść|brzmienie|wersj\w*)\s+(?:skonsolidowan\w*|ujednolicon\w*)"
+    r"|as\s+of\s+today|currently\s+(?:applicable|in[ -]force)|in[ -]force\s+today"
+    r"|current\s+(?:legal\s+text|version)|obowiązując\w*\s+(?:dzisiaj|dziś|obecnie)"
+    r"|aktualn\w*\s+(?:treść|brzmienie|wersj\w*))\b", re.IGNORECASE)
+NEGATED_CONSOLIDATION_RE = re.compile(
+    r"\b(?:not|rather\s+than|instead\s+of|nie)\s+(?:(?:the|a)\s+)?"
+    r"(?:consolidat\w*|skonsolidowan\w*|ujednolicon\w*)\b", re.IGNORECASE)
+
+
+def unavailable_version_requested(question: str) -> bool:
+    """The original-source corpus cannot establish consolidation or current validity.
+
+    This conservative English/Polish scope check is independent of model compliance.
+    Ordinary questions about the published wording continue through the pipeline.
+    """
+    return bool(UNAVAILABLE_VERSION_RE.search(NEGATED_CONSOLIDATION_RE.sub("", question)))
 
 
 def _add_usage(total: dict, usage: dict) -> None:
@@ -70,7 +91,12 @@ class Assistant:
                 "usage": usage, "timings_ms": timings, "disclaimer": DISCLAIMER,
                 "corpus_sha256": (self.manifest or {}).get("corpus_sha256"),
             }
-            if not evidence:
+            if unavailable_version_requested(question):
+                result.update(status="insufficient_evidence", scope_rejection="unavailable_version",
+                              abstention_reason=(
+                                  "The corpus contains original published acts and pinned guidance editions, "
+                                  "not consolidated texts or independently verified current legal status."))
+            elif not evidence:
                 result.update(status="insufficient_evidence", abstention_reason=(
                     "All retrieved excerpts were quarantined as suspected prompt injection."
                     if quarantined else "No evidence passed the retrieval threshold."))
